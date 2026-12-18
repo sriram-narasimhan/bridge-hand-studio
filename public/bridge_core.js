@@ -1066,7 +1066,8 @@ export function exportToBridgeWinnersCode(dealState, playedCards = []) {
 }
 
 export function exportToIntoBridgeUrl(dealState, playedCards = []) {
-  return `https://play.intobridge.com/hand?${exportToHandViewerParams(dealState, playedCards, { encodeForUrl: true })}`;
+  const lin = exportToBboLin(dealState, playedCards);
+  return `https://play.intobridge.com/hand?lin=${encodeURIComponent(lin)}`;
 }
 
 export function exportToBboUrl(dealState, playedCards = []) {

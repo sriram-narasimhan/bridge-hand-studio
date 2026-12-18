@@ -1,0 +1,263 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — Bridge Hand Studio
+// ===============================================================
+//
+// Database: Cloud Firestore (Standard Edition, `(default)`)
+// Authentication: Firebase Auth (Google / Email & Password; no anonymous access)
+// Access Model: Strict per-user isolation; all other paths denied by default.
+//
+// Collection: /users/{uid}/deals/{dealId}
+// Document ID: {dealId} (must match `id` field, 1..80 chars)
+// Note: Parent `/users/{uid}` documents are not required to exist and are
+//       not readable or writable by clients.
+// Fields (exact 15 required keys; no extraneous fields permitted):
+//   - id: string (required, 1..80 chars, must equal {dealId}, immutable)
+//   - ownerUid: string (required, must equal {uid} / request.auth.uid, immutable)
+//   - title: string (required, 0..120 chars)
+//   - boardNumber: int (required, 1..9999)
+//   - dealer: string (required, enum: 'N' | 'E' | 'S' | 'W')
+//   - vul: string (required, enum: 'None' | 'NS' | 'EW' | 'Both')
+//   - players: map (required, exact keys ['N', 'E', 'S', 'W'], each string <= 40 chars)
+//   - hands: map (required, exact keys ['N', 'E', 'S', 'W'], each a map with exact
+//       keys ['S', 'H', 'D', 'C'], each a list, total cards per hand <= 13)
+//   - auction: list (required, size <= 120)
+//   - quickContract: null | map (required; if map, <= 11 allowlisted contract fields
+//       matching compact/cleanQuickContract or buildContractObject shape)
+//   - playTree: map (required, exact keys ['rootId', 'seq', 'nodes'];
+//       rootId: string 1..40 chars and present in nodes;
+//       seq: int 1..5000;
+//       nodes: map of size 1..1500)
+//   - currentNodeId: string (required, 1..40 chars)
+//   - description: string (required, 0..2000 chars)
+//   - createdAt: string (required, 1..40 chars, ISO 8601 format, immutable)
+//   - updatedAt: string (required, 1..40 chars, ISO 8601 format)
+//
+// Performance Note:
+//   Uses `map.size() == allowed.size() && map.keys().hasOnly(allowed)` instead of
+//   paired `hasOnly && hasAll`, and bounds suit lists by total card count (<= 13)
+//   rather than per-card rank enumeration, keeping evaluation well under Firestore's
+//   1,000-expression-per-request limit.
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the request is from an authenticated Firebase Auth user
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user owns the target user namespace
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Check if the authenticated user owns the existing document via ownerUid
+    function isDocOwner() {
+      return isAuthenticated() && request.auth.uid == resource.data.ownerUid;
+    }
+
+    // Verify ownerUid matches the authenticated user on create
+    function uidUnchanged() {
+      return 'ownerUid' in request.resource.data &&
+             request.resource.data.ownerUid == request.auth.uid;
+    }
+
+    // Ensure ownerUid is not modified on update
+    function uidNotModified() {
+      return 'ownerUid' in request.resource.data &&
+             request.resource.data.ownerUid == resource.data.ownerUid;
+    }
+
+    // Exact key-set match (mathematically equivalent to hasOnly && hasAll
+    // when `allowed` contains distinct keys, at half the expression cost)
+    function hasExactKeys(mapVal, allowed) {
+      return mapVal is map &&
+             mapVal.size() == allowed.size() &&
+             mapVal.keys().hasOnly(allowed);
+    }
+
+    // Ensure specified immutable fields are unchanged on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Validate non-empty string with min and max length bounds
+    function validStringBounds(val, minLen, maxLen) {
+      return val is string &&
+             val.size() >= minLen &&
+             val.size() <= maxLen;
+    }
+
+    // Validate string allowing empty string up to max length
+    function validMaxString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    // Validate list type and maximum size bound
+    function isValidList(listVal, maxSize) {
+      return listVal is list && listVal.size() <= maxSize;
+    }
+
+    // Validate ISO 8601 date string format (YYYY-MM-DDTHH:MM:SS...) and length
+    // Note: Regex validates format only, not calendar validity.
+    function isValidDateString(dateStr) {
+      return validStringBounds(dateStr, 1, 40) &&
+             dateStr.matches('^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.*Z?$');
+    }
+
+    // ===============================================================
+    // Domain Validators (Called on BOTH create and update)
+    // ===============================================================
+
+    function dealFields() {
+      return [
+        'id',
+        'ownerUid',
+        'title',
+        'boardNumber',
+        'dealer',
+        'vul',
+        'players',
+        'hands',
+        'auction',
+        'quickContract',
+        'playTree',
+        'currentNodeId',
+        'description',
+        'createdAt',
+        'updatedAt'
+      ];
+    }
+
+    function isValidSeat(seat) {
+      return seat is string && seat in ['N', 'E', 'S', 'W'];
+    }
+
+    function isValidPlayers(players) {
+      return hasExactKeys(players, ['N', 'E', 'S', 'W']) &&
+             validMaxString(players.N, 40) &&
+             validMaxString(players.E, 40) &&
+             validMaxString(players.S, 40) &&
+             validMaxString(players.W, 40);
+    }
+
+    function isValidHand(hand) {
+      return hasExactKeys(hand, ['S', 'H', 'D', 'C']) &&
+             hand.S is list &&
+             hand.H is list &&
+             hand.D is list &&
+             hand.C is list &&
+             (hand.S.size() + hand.H.size() + hand.D.size() + hand.C.size()) <= 13;
+    }
+
+    function isValidHands(hands) {
+      return hasExactKeys(hands, ['N', 'E', 'S', 'W']) &&
+             isValidHand(hands.N) &&
+             isValidHand(hands.E) &&
+             isValidHand(hands.S) &&
+             isValidHand(hands.W);
+    }
+
+    // Supports compact (5 keys), cleanQuickContract (9 keys), and buildContractObject (11 keys)
+    function isValidQuickContract(qc) {
+      return qc is map &&
+             qc.size() <= 11 &&
+             qc.keys().hasOnly([
+               'passedOut',
+               'bid',
+               'level',
+               'strain',
+               'doubled',
+               'redoubled',
+               'declarer',
+               'openingLeader',
+               'dummy',
+               'display',
+               'shortDisplay'
+             ]) &&
+             (!('passedOut' in qc) || qc.passedOut is bool) &&
+             (!('bid' in qc) || validStringBounds(qc.bid, 1, 8)) &&
+             (!('level' in qc) || (qc.level is int && qc.level >= 1 && qc.level <= 7)) &&
+             (!('strain' in qc) || (qc.strain is string && qc.strain in ['C', 'D', 'H', 'S', 'NT'])) &&
+             (!('doubled' in qc) || qc.doubled is bool) &&
+             (!('redoubled' in qc) || qc.redoubled is bool) &&
+             (!('declarer' in qc) || qc.declarer == null || isValidSeat(qc.declarer)) &&
+             (!('openingLeader' in qc) || qc.openingLeader == null || isValidSeat(qc.openingLeader)) &&
+             (!('dummy' in qc) || qc.dummy == null || isValidSeat(qc.dummy)) &&
+             (!('display' in qc) || validMaxString(qc.display, 40)) &&
+             (!('shortDisplay' in qc) || validMaxString(qc.shortDisplay, 20));
+    }
+
+    function isValidPlayTree(tree) {
+      return hasExactKeys(tree, ['rootId', 'seq', 'nodes']) &&
+             validStringBounds(tree.rootId, 1, 40) &&
+             tree.seq is int &&
+             tree.seq >= 1 &&
+             tree.seq <= 5000 &&
+             tree.nodes is map &&
+             tree.nodes.size() >= 1 &&
+             tree.nodes.size() <= 1500 &&
+             tree.rootId in tree.nodes &&
+             tree.nodes[tree.rootId] is map;
+    }
+
+    function isValidDeal(data, uid, dealId) {
+      return hasExactKeys(data, dealFields()) &&
+             validStringBounds(data.id, 1, 80) &&
+             data.id == dealId &&
+             data.ownerUid is string &&
+             data.ownerUid == uid &&
+             validMaxString(data.title, 120) &&
+             data.boardNumber is int &&
+             data.boardNumber >= 1 &&
+             data.boardNumber <= 9999 &&
+             isValidSeat(data.dealer) &&
+             data.vul is string &&
+             data.vul in ['None', 'NS', 'EW', 'Both'] &&
+             isValidPlayers(data.players) &&
+             isValidHands(data.hands) &&
+             isValidList(data.auction, 120) &&
+             (data.quickContract == null || isValidQuickContract(data.quickContract)) &&
+             isValidPlayTree(data.playTree) &&
+             validStringBounds(data.currentNodeId, 1, 40) &&
+             validMaxString(data.description, 2000) &&
+             isValidDateString(data.createdAt) &&
+             isValidDateString(data.updatedAt);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Per-user bridge deal library: strictly owner-only read/write
+    match /users/{uid}/deals/{dealId} {
+      // Covers both `get` and `list` queries scoped under /users/{uid}/deals
+      allow read: if isOwner(uid);
+
+      allow create: if isOwner(uid) &&
+                       uidUnchanged() &&
+                       isValidDeal(request.resource.data, uid, dealId);
+
+      allow update: if isOwner(uid) &&
+                       isDocOwner() &&
+                       uidNotModified() &&
+                       areImmutableFieldsUnchanged(['id', 'ownerUid', 'createdAt']) &&
+                       isValidDeal(request.resource.data, uid, dealId);
+
+      allow delete: if isOwner(uid) &&
+                       (resource == null || isDocOwner());
+    }
+
+    // Default deny: explicitly block all other paths in the database
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

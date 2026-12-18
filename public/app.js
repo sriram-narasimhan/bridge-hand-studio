@@ -51,6 +51,18 @@ import {
 
 import { getCardImageUri } from './card_svg.js';
 import { EXAMPLE_CATALOG, getExampleById } from './examples.js';
+import {
+  subscribeAuth,
+  signInWithGoogle,
+  signInWithEmail,
+  signUpWithEmail,
+  sendPasswordReset,
+  signOutUser,
+  friendlyAuthError,
+  subscribeCloudDeals,
+  saveCloudDeal,
+  deleteCloudDeal,
+} from './firebase_client.js';
 
 const AUCTION_COLS = ['W', 'N', 'E', 'S'];
 const CARD_IMG_PREF_KEY = 'bhs_card_images_v1';
@@ -85,7 +97,7 @@ function overlapForCount(count, isPlay = false) {
 }
 
 const state = {
-  mode: 'edit', // 'edit' | 'auction' | 'play' | 'library'
+  mode: 'library', // 'library' | 'edit' | 'auction' | 'play' | 'export'
   fourColor: true,
   cardImages: loadCardImagesPref(),
   editSeat: 'N',
@@ -93,14 +105,208 @@ const state = {
   liveDdEnabled: true,
   ddShowTricks: false,
   deal: null,
+  savedSnapshot: null,
+  isInitialBlank: false,
+  user: null,
+  authReady: false,
+  cloudDeals: [],
+  cloudLoading: false,
+  cloudError: null,
   ddTableCache: {}, // pbn -> { tricks, par }
   ddPosCache: {}, // posKey -> { cardTricks }
   ddPosPending: null,
 };
 
+let unsubCloudDeals = null;
+
 const $app = document.getElementById('app');
-const $titleInput = document.getElementById('deal-title-input');
+const $unsavedPill = document.getElementById('unsaved-pill');
 const $modalRoot = document.getElementById('modal-root');
+const $authSlot = document.getElementById('auth-slot');
+
+function dealContentSnapshot(deal) {
+  if (!deal) return '';
+  return JSON.stringify({
+    title: deal.title || '',
+    boardNumber: deal.boardNumber || 1,
+    dealer: deal.dealer || 'N',
+    vul: deal.vul || 'None',
+    players: deal.players || {},
+    hands: deal.hands || {},
+    auction: deal.auction || [],
+    quickContract: deal.quickContract || null,
+    playTree: deal.playTree || null,
+    description: deal.description || '',
+  });
+}
+
+function markDealClean() {
+  state.savedSnapshot = dealContentSnapshot(state.deal);
+  syncUnsavedIndicator();
+}
+
+function isDealDirty() {
+  if (!state.deal || state.savedSnapshot === null) return false;
+  return dealContentSnapshot(state.deal) !== state.savedSnapshot;
+}
+
+function syncUnsavedIndicator() {
+  if (!$unsavedPill) return;
+  $unsavedPill.classList.toggle('hidden', !isDealDirty());
+}
+
+function confirmUnsavedChanges(actionLabel, onProceed) {
+  if (!isDealDirty()) {
+    onProceed();
+    return;
+  }
+
+  const dealName = state.deal?.title || 'Current Deal';
+  $modalRoot.innerHTML = `
+    <div class="modal-backdrop" id="unsaved-backdrop">
+      <div class="modal-card" style="max-width:460px;">
+        <div class="modal-header">
+          <h3 class="card-title">⚠️ Unsaved Changes</h3>
+          <button class="modal-close" id="unsaved-close">×</button>
+        </div>
+        <p style="font-size:13.5px; color:var(--text); margin-top:0;">
+          <strong>${esc(dealName)}</strong> has unsaved changes. Before you ${esc(actionLabel)}, what would you like to do?
+        </p>
+        <div style="display:flex; flex-direction:column; gap:8px; margin-top:16px;">
+          <button type="button" id="unsaved-save-continue" class="btn btn-primary" style="width:100%;">
+            💾 Save Changes &amp; Continue
+          </button>
+          <button type="button" id="unsaved-discard" class="btn btn-danger" style="width:100%;">
+            Discard Unsaved Changes
+          </button>
+          <button type="button" id="unsaved-keep-editing" class="btn btn-secondary" style="width:100%;">
+            Keep Editing Current Deal
+          </button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  const close = () => { $modalRoot.innerHTML = ''; };
+  document.getElementById('unsaved-close').addEventListener('click', close);
+  document.getElementById('unsaved-keep-editing').addEventListener('click', close);
+  document.getElementById('unsaved-backdrop').addEventListener('click', (ev) => {
+    if (ev.target.id === 'unsaved-backdrop') close();
+  });
+
+  document.getElementById('unsaved-discard').addEventListener('click', () => {
+    close();
+    onProceed();
+  });
+
+  document.getElementById('unsaved-save-continue').addEventListener('click', async (ev) => {
+    const btn = ev.currentTarget;
+    btn.disabled = true;
+    btn.textContent = 'Saving…';
+    const ok = await persistCurrentDeal();
+    if (ok) {
+      close();
+      onProceed();
+    } else {
+      btn.disabled = false;
+      btn.textContent = '💾 Save Changes & Continue';
+    }
+  });
+}
+
+function isDuplicateDealTitle(title, currentDealId) {
+  const norm = String(title || '').trim().toLowerCase();
+  if (!norm) return false;
+  return getActiveLibraryDeals().some(
+    (item) => item.id !== currentDealId && String(item.title || '').trim().toLowerCase() === norm
+  );
+}
+
+function startNewBlankDeal() {
+  confirmUnsavedChanges('start a new blank deal', () => {
+    state.deal = createBlankDeal(getAllKnownDealsForNumbering());
+    state.isInitialBlank = false;
+    state.editSeat = 'N';
+    state.editingLineLeafId = null;
+    markDealClean();
+    switchMode('edit');
+  });
+}
+
+function getActiveLibraryDeals() {
+  return state.user ? state.cloudDeals : listSavedDeals();
+}
+
+function getAllKnownDealsForNumbering() {
+  const arr = [...state.cloudDeals, ...listSavedDeals()];
+  if (state.deal) arr.push(state.deal);
+  return arr;
+}
+
+async function persistCurrentDeal() {
+  if (!state.deal) return false;
+  const trimmedTitle = String(state.deal.title || '').trim();
+  if (!trimmedTitle) {
+    showToast('Deal name cannot be empty. Please enter a title.', 'error');
+    return false;
+  }
+  state.deal.title = trimmedTitle;
+
+  const needsNewId = !state.deal.id || state.deal.id.startsWith('example-') || state.deal.id.startsWith('sample-') || state.deal.id.startsWith('shared-');
+  const effectiveId = needsNewId ? null : state.deal.id;
+  if (isDuplicateDealTitle(trimmedTitle, effectiveId)) {
+    showToast(`A deal named "${trimmedTitle}" already exists. Please use a unique name.`, 'error');
+    return false;
+  }
+
+  if (state.user) {
+    try {
+      const existing = state.cloudDeals.find((x) => x.id === state.deal.id);
+      if (needsNewId) state.deal.id = randomId('deal');
+      const savedDoc = await saveCloudDeal(state.user.uid, state.deal, existing?.createdAt || null);
+      state.deal = { ...state.deal, id: savedDoc.id, createdAt: savedDoc.createdAt, updatedAt: savedDoc.updatedAt };
+      state.isInitialBlank = false;
+      markDealClean();
+      showToast(`Saved "${state.deal.title}" to Cloud!`, 'success');
+      if (state.mode === 'library' || state.mode === 'export') render();
+      return true;
+    } catch (err) {
+      showToast(`Cloud save failed: ${err.message}`, 'error');
+      return false;
+    }
+  } else {
+    state.deal = saveDealToLibrary(state.deal);
+    state.isInitialBlank = false;
+    markDealClean();
+    showToast(`Saved "${state.deal.title}" locally! (Sign in to sync across devices)`, 'success');
+    if (state.mode === 'library' || state.mode === 'export') render();
+    return true;
+  }
+}
+
+function renderAuthSlot() {
+  if (!$authSlot) return;
+  if (!state.user) {
+    $authSlot.innerHTML = `<button id="btn-open-auth" class="btn btn-ghost btn-sm" title="Sign in with Google or Email to sync saved deals across devices">👤 Sign In</button>`;
+    document.getElementById('btn-open-auth').addEventListener('click', () => openAuthModal('signin'));
+    return;
+  }
+  const label = state.user.displayName || state.user.email || 'Signed In';
+  $authSlot.innerHTML = `
+    <span class="auth-user-chip" title="Signed in as ${esc(state.user.email || label)} — deals sync to Cloud">
+      <span class="auth-user-name">☁️ ${esc(label)}</span>
+      <button id="btn-sign-out" class="btn btn-ghost btn-sm">Sign Out</button>
+    </span>
+  `;
+  document.getElementById('btn-sign-out').addEventListener('click', async () => {
+    try {
+      await signOutUser();
+      showToast('Signed out.', 'info');
+    } catch (err) {
+      showToast(friendlyAuthError(err), 'error');
+    }
+  });
+}
 
 // ============================================================
 // UTILITIES
@@ -435,10 +641,13 @@ function renderEditMode() {
         <div style="margin-bottom:12px;">
           <label for="ed-title">Deal Name / Title</label>
           <input id="ed-title" type="text" maxlength="100" value="${esc(d.title || '')}" placeholder="e.g., Board 4 — Slam Investigation or Endplay Problem" />
+          <div id="ed-title-dup-warn" class="${isDuplicateDealTitle(d.title, d.id) ? '' : 'hidden'}" style="color:var(--red); font-size:12px; font-weight:600; margin-top:4px;">
+            ⚠️ A saved deal with this name already exists — please choose a unique name before saving.
+          </div>
         </div>
 
         <div class="toolbar-row">
-          <button id="ed-random" class="btn btn-primary btn-sm">🎲 Random Deal</button>
+          <button id="ed-random" class="btn btn-secondary btn-sm">🎲 Random Deal</button>
           <button id="ed-autofill" class="btn btn-secondary btn-sm" ${full ? 'disabled' : ''}>✨ Auto-Fill Remaining (${52 - dealtTotal})</button>
           <button id="ed-rotate" class="btn btn-secondary btn-sm">↻ Rotate Clockwise</button>
           <button id="ed-swap-ns" class="btn btn-secondary btn-sm">⇄ Swap N/S</button>
@@ -513,7 +722,9 @@ function renderEditMode() {
 
   document.getElementById('ed-title').addEventListener('input', (ev) => {
     d.title = ev.target.value;
-    if (document.activeElement !== $titleInput) $titleInput.value = d.title;
+    const warnEl = document.getElementById('ed-title-dup-warn');
+    if (warnEl) warnEl.classList.toggle('hidden', !isDuplicateDealTitle(d.title, d.id));
+    syncUnsavedIndicator();
   });
 
   SEATS.forEach((s) => {
@@ -522,6 +733,7 @@ function renderEditMode() {
       inp.addEventListener('input', (ev) => {
         if (!d.players) d.players = { N: 'North', E: 'East', S: 'South', W: 'West' };
         d.players[s] = ev.target.value || SEAT_NAMES[s];
+        syncUnsavedIndicator();
       });
       inp.addEventListener('blur', () => render());
     }
@@ -718,6 +930,7 @@ function renderEditMode() {
   });
   document.getElementById('ed-desc').addEventListener('input', (ev) => {
     d.description = ev.target.value;
+    syncUnsavedIndicator();
   });
 }
 
@@ -892,10 +1105,7 @@ function renderAuctionMode() {
             <h3 class="card-title">Bidding Box</h3>
             ${!evalSt.complete
               ? `<span style="font-size:12.5px; color:var(--accent); font-weight:700;">For ${SEAT_NAMES[evalSt.nextSeat]}</span>`
-              : `<div style="display:flex; gap:6px; align-items:center;">
-                  <span class="pill pill-green">Complete</span>
-                  ${contract && !contract.passedOut && isFullDeal(d.hands) ? `<button id="bbox-go-play" class="btn btn-primary btn-xs">Play Hand →</button>` : ''}
-                </div>`}
+              : '<span class="pill pill-green">Complete</span>'}
           </div>
 
           ${evalSt.complete && contract && !contract.passedOut && isFullDeal(d.hands) ? `
@@ -1159,7 +1369,7 @@ function renderPlayMode() {
     $app.innerHTML = `
       <div class="card" style="text-align:center; padding:42px 20px;">
         <h2 style="margin-top:0;">Finish Dealing All 52 Cards First</h2>
-        <p style="color:var(--text-muted);">Currently ${totalDealtCards(d.hands)} / 52 cards are assigned. Head to <strong>1. Edit Deal</strong> or click Auto-Fill below.</p>
+        <p style="color:var(--text-muted);">Currently ${totalDealtCards(d.hands)} / 52 cards are assigned. Head to <strong>Edit Deal</strong> or click Auto-Fill below.</p>
         <div style="display:flex; gap:8px; justify-content:center; margin-top:12px;">
           <button id="play-go-edit" class="btn btn-secondary">Go to Deal Editor</button>
           <button id="play-quick-autofill" class="btn btn-primary">✨ Auto-Fill Remaining Cards</button>
@@ -1179,7 +1389,7 @@ function renderPlayMode() {
     $app.innerHTML = `
       <div class="card" style="text-align:center; padding:42px 20px;">
         <h2 style="margin-top:0;">${contract?.passedOut ? 'Hand Was Passed Out' : 'Set a Contract to Begin Play'}</h2>
-        <p style="color:var(--text-muted);">Complete an auction or pick a Quick Contract (e.g. 4♠ by South) in <strong>2. Auction</strong>.</p>
+        <p style="color:var(--text-muted);">Complete an auction or pick a Quick Contract (e.g. 4♠ by South) in <strong>Auction</strong>.</p>
         <button id="play-go-auction" class="btn btn-primary">Go to Auction &amp; Quick Contract →</button>
       </div>
     `;
@@ -1348,7 +1558,7 @@ function renderPlayMode() {
               ${playState.isComplete ? `<span class="pill ${playState.declarerTricks >= targetTricks ? 'pill-green' : 'pill-red'}">Final: ${formatDelta(playState.declarerTricks, contract.level)}</span>` : ''}
             </div>
             <div style="display:flex; gap:6px; align-items:center;">
-              <button id="btn-toggle-live-dd" class="btn ${state.liveDdEnabled ? 'btn-primary' : 'btn-secondary'} btn-sm">
+              <button id="btn-toggle-live-dd" class="btn ${state.liveDdEnabled ? 'btn-toggle-on' : 'btn-secondary'} btn-sm">
                 📊 Live DD: ${state.liveDdEnabled ? 'ON' : 'OFF'}
               </button>
             </div>
@@ -1563,6 +1773,7 @@ function renderPlayMode() {
   document.getElementById('node-note-input').addEventListener('input', (ev) => {
     if (d.playTree.nodes[d.currentNodeId]) {
       d.playTree.nodes[d.currentNodeId].note = ev.target.value;
+      syncUnsavedIndicator();
     }
   });
 
@@ -1576,12 +1787,237 @@ function renderPlayMode() {
 }
 
 // ============================================================
-// RENDER: MODE 4 — LIBRARY & SHARE / EXPORT
+// RENDER: MODE 1 — LIBRARY (SAVED DEALS & EXAMPLES)
 // ============================================================
+
+function targetModeForDeal(deal) {
+  if (!isFullDeal(deal.hands)) return 'edit';
+  const c = getEffectiveContract(deal);
+  return c && !c.passedOut ? 'play' : 'auction';
+}
 
 function renderLibraryMode() {
   const d = state.deal;
-  const saved = listSavedDeals();
+  const isSignedIn = Boolean(state.user);
+  const localDeals = listSavedDeals();
+  const saved = getActiveLibraryDeals();
+  const cloudIds = new Set(state.cloudDeals.map((x) => x.id));
+  const unsyncedLocalDeals = isSignedIn ? localDeals.filter((x) => !cloudIds.has(x.id)) : [];
+
+  const savedHtml = state.cloudLoading && isSignedIn && saved.length === 0
+    ? '<div style="text-align:center; padding:26px; color:var(--text-muted); font-size:13.5px;">☁️ Loading your cloud deals…</div>'
+    : saved.length === 0
+      ? `<div style="text-align:center; padding:26px; color:var(--text-muted); font-size:13.5px;">No saved deals yet. Click <strong>+ Blank Deal</strong> or <strong>🎲 Random Deal</strong> to create one, then click <strong>💾 Save Deal</strong> to save it ${isSignedIn ? 'to your cloud library' : 'here'}.</div>`
+      : saved.map((item) => {
+        const c = getEffectiveContract(item);
+        const linesCount = listAllLines(item.playTree || createEmptyPlayTree()).length;
+        const isCurrent = item.id === d.id;
+        return `
+          <div class="lib-item ${isCurrent ? 'current' : ''}">
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-bottom:6px;">
+              <div>
+                <div style="font-weight:800; font-size:14.5px; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                  ${esc(item.title)}
+                  ${isCurrent ? '<span class="pill pill-green" style="font-size:10.5px;">Current Deal</span>' : ''}
+                </div>
+                <div style="font-size:12px; color:var(--text-muted);">
+                  Board #${item.boardNumber || 1} • Vul: ${item.vul} • ${c ? formatContractHtml(c) : 'No contract'} • ${linesCount} line${linesCount === 1 ? '' : 's'}
+                </div>
+              </div>
+              <button class="btn btn-danger btn-xs" data-del-deal="${item.id}">Delete</button>
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button class="btn btn-primary btn-xs" data-load-deal="${item.id}">Open in Studio</button>
+              <button class="btn btn-secondary btn-xs" data-export-deal="${item.id}">🔗 Share / Export</button>
+              <button class="btn btn-secondary btn-xs" data-copy-deal-url="${item.id}">Copy Link</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+  $app.innerHTML = `
+    <div class="library-grid">
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">${isSignedIn ? '☁️ Cloud Deals Library' : '📚 Saved Deals Library (Local)'}</h2>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button id="lib-new-empty" class="btn btn-secondary btn-sm">+ Blank Deal</button>
+            <button id="lib-new-random" class="btn btn-secondary btn-sm">🎲 Random Deal</button>
+            <button id="lib-import-btn" class="btn btn-secondary btn-sm">📥 Import</button>
+            <button id="lib-save-current" class="btn btn-primary btn-sm">💾 Save Current</button>
+          </div>
+        </div>
+
+        ${isSignedIn ? `
+          <div class="cloud-banner">
+            <span>☁️ Synced to your account (<strong>${esc(state.user.displayName || state.user.email)}</strong>) — access your saved deals from any device.</span>
+            ${unsyncedLocalDeals.length > 0 ? `<button id="btn-sync-local-cloud" class="btn btn-primary btn-xs">☁️ Import ${unsyncedLocalDeals.length} Local Deal${unsyncedLocalDeals.length === 1 ? '' : 's'} to Cloud</button>` : ''}
+          </div>
+          ${state.cloudError ? `<div class="auth-error">Cloud sync notice: ${esc(state.cloudError)}</div>` : ''}
+        ` : `
+          <div class="cloud-banner">
+            <span>Saved locally in this browser. Sign in with <strong>Google</strong> or <strong>Email</strong> to access your deals anywhere.</span>
+            <button id="btn-lib-signin" class="btn btn-primary btn-xs">👤 Sign In to Sync</button>
+          </div>
+        `}
+
+        ${savedHtml}
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">🎯 Built-in Interactive Examples</h2>
+          <a href="/instructions.html#examples" target="_blank" class="btn btn-secondary btn-xs">View in Instructions ↗</a>
+        </div>
+        <p style="font-size:12.5px; color:var(--text-muted); margin-top:-4px; margin-bottom:10px;">
+          Load any double-dummy verified teaching deal directly into the Studio:
+        </p>
+        <div class="examples-grid">
+          ${EXAMPLE_CATALOG.map((ex) => `
+            <div class="example-card">
+              <div>
+                <div class="example-card-meta">
+                  <span class="pill pill-green" style="font-size:10.5px;">${esc(ex.category)}</span>
+                  <span class="pill pill-muted" style="font-size:10.5px;">${esc(ex.tag)}</span>
+                </div>
+                <div class="example-card-title" style="font-size:13.5px;">${esc(ex.title)}</div>
+                <p class="example-card-desc" style="font-size:12px !important;">${esc(ex.subtitle)}</p>
+              </div>
+              <div class="example-card-actions">
+                <button type="button" class="btn btn-primary btn-xs" data-load-example="${ex.id}">Load in Studio →</button>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      </section>
+    </div>
+  `;
+
+  document.getElementById('lib-save-current').addEventListener('click', persistCurrentDeal);
+  document.getElementById('lib-import-btn').addEventListener('click', () => {
+    confirmUnsavedChanges('import another deal', openImportModal);
+  });
+
+  const libSignIn = document.getElementById('btn-lib-signin');
+  if (libSignIn) libSignIn.addEventListener('click', () => openAuthModal('signin'));
+
+  const syncLocalBtn = document.getElementById('btn-sync-local-cloud');
+  if (syncLocalBtn) {
+    syncLocalBtn.addEventListener('click', async () => {
+      syncLocalBtn.disabled = true;
+      syncLocalBtn.textContent = 'Importing…';
+      let ok = 0;
+      for (const item of unsyncedLocalDeals) {
+        try {
+          await saveCloudDeal(state.user.uid, item, item.createdAt || null);
+          ok++;
+        } catch {
+          // continue importing remaining
+        }
+      }
+      showToast(`Imported ${ok} local deal${ok === 1 ? '' : 's'} into your Cloud Library!`, 'success');
+      render();
+    });
+  }
+
+  document.getElementById('lib-new-empty').addEventListener('click', startNewBlankDeal);
+
+  document.getElementById('lib-new-random').addEventListener('click', () => {
+    confirmUnsavedChanges('create a new random deal', () => {
+      state.deal = {
+        ...createBlankDeal(getAllKnownDealsForNumbering()),
+        hands: dealRandomHands(),
+      };
+      state.editSeat = 'N';
+      state.editingLineLeafId = null;
+      // Random deal starts unsaved so user is reminded to save if they want to keep it
+      state.savedSnapshot = '';
+      switchMode('edit');
+    });
+  });
+
+  $app.querySelectorAll('[data-load-example]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const ex = getExampleById(btn.dataset.loadExample);
+      if (!ex) return;
+      confirmUnsavedChanges(`load "${ex.title}"`, () => {
+        state.deal = ex.build();
+        state.editSeat = 'N';
+        state.editingLineLeafId = null;
+        markDealClean();
+        showToast(`Loaded example: ${ex.title}`, 'success');
+        switchMode(ex.startMode || 'play');
+      });
+    });
+  });
+
+  $app.querySelectorAll('[data-load-deal]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const found = saved.find((x) => x.id === btn.dataset.loadDeal);
+      if (!found) return;
+      if (found.id === state.deal?.id) {
+        switchMode(targetModeForDeal(state.deal));
+        return;
+      }
+      confirmUnsavedChanges(`open "${found.title}"`, () => {
+        state.deal = JSON.parse(JSON.stringify(found));
+        state.editingLineLeafId = null;
+        markDealClean();
+        switchMode(targetModeForDeal(state.deal));
+      });
+    });
+  });
+
+  $app.querySelectorAll('[data-export-deal]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const found = saved.find((x) => x.id === btn.dataset.exportDeal);
+      if (!found) return;
+      if (found.id === state.deal?.id) {
+        switchMode('export');
+        return;
+      }
+      confirmUnsavedChanges(`open "${found.title}" for export`, () => {
+        state.deal = JSON.parse(JSON.stringify(found));
+        state.editingLineLeafId = null;
+        markDealClean();
+        switchMode('export');
+      });
+    });
+  });
+
+  $app.querySelectorAll('[data-copy-deal-url]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const found = saved.find((x) => x.id === btn.dataset.copyDealUrl);
+      if (found) copyText(encodeDealToShareUrl(found), 'Copied shareable Studio link!');
+    });
+  });
+
+  $app.querySelectorAll('[data-del-deal]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (!confirm('Delete this saved deal?')) return;
+      const targetId = btn.dataset.delDeal;
+      if (state.user) {
+        try {
+          await deleteCloudDeal(state.user.uid, targetId);
+          showToast('Deleted deal from Cloud Library.', 'info');
+        } catch (err) {
+          showToast(`Delete failed: ${err.message}`, 'error');
+        }
+      } else {
+        deleteDealFromLibrary(targetId);
+        showToast('Deleted saved deal.', 'info');
+        render();
+      }
+    });
+  });
+}
+
+// ============================================================
+// RENDER: MODE 5 — SHARE & EXPORT
+// ============================================================
+
+function renderExportMode() {
+  const d = state.deal;
   const contract = getEffectiveContract(d);
   const activePathNodes = getPathNodes(d.playTree, d.currentNodeId).filter((n) => n.card);
   const activeCards = activePathNodes.map((n) => n.card);
@@ -1625,92 +2061,21 @@ function renderLibraryMode() {
     return `<div><strong>${seat}:</strong> ${suitsStr}</div>`;
   }).join('');
 
-  const savedHtml = saved.length === 0
-    ? '<div style="text-align:center; padding:26px; color:var(--text-muted); font-size:13.5px;">No saved deals yet. Click <strong>💾 Save Deal</strong> in the top bar to save your current deal &amp; What-If branches here.</div>'
-    : saved.map((item) => {
-        const c = getEffectiveContract(item);
-        const linesCount = listAllLines(item.playTree || createEmptyPlayTree()).length;
-        const isCurrent = item.id === d.id;
-        return `
-          <div class="lib-item ${isCurrent ? 'current' : ''}">
-            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-bottom:6px;">
-              <div>
-                <div style="font-weight:800; font-size:14.5px; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-                  ${esc(item.title)}
-                  ${isCurrent ? '<span class="pill pill-green" style="font-size:10.5px;">Current Deal</span>' : ''}
-                </div>
-                <div style="font-size:12px; color:var(--text-muted);">
-                  Board #${item.boardNumber || 1} • Vul: ${item.vul} • ${c ? formatContractHtml(c) : 'No contract'} • ${linesCount} line(s)
-                </div>
-              </div>
-              <button class="btn btn-danger btn-xs" data-del-deal="${item.id}">Delete</button>
-            </div>
-            <div style="display:flex; gap:6px; flex-wrap:wrap;">
-              <button class="btn btn-primary btn-xs" data-load-deal="${item.id}">${isCurrent ? 'Go to Play' : 'Open in Studio'}</button>
-              <button class="btn btn-secondary btn-xs" data-copy-deal-url="${item.id}">🔗 Copy Share Link</button>
-            </div>
-          </div>
-        `;
-      }).join('');
-
   $app.innerHTML = `
     <div class="library-grid">
-      <div style="display:flex; flex-direction:column; gap:16px;">
-        <section class="card">
-          <div class="card-header">
-            <h2 class="card-title">📚 Saved Deals Library (Local)</h2>
-            <div style="display:flex; gap:6px; flex-wrap:wrap;">
-              <button id="lib-new-empty" class="btn btn-secondary btn-sm">+ Blank Deal</button>
-              <button id="lib-new-random" class="btn btn-secondary btn-sm">🎲 Random Deal</button>
-              <button id="lib-save-current" class="btn btn-primary btn-sm">💾 Save Current</button>
-            </div>
-          </div>
-          <p style="font-size:12.5px; color:var(--text-muted); margin-top:-4px; margin-bottom:12px;">
-            Saved locally in your browser (ready to connect to Cloud Firestore when deployed to Firebase).
-          </p>
-          ${savedHtml}
-        </section>
-
-        <section class="card">
-          <div class="card-header">
-            <h2 class="card-title">🎯 Built-in Interactive Examples</h2>
-            <a href="/instructions.html#examples" target="_blank" class="btn btn-secondary btn-xs">View in Instructions ↗</a>
-          </div>
-          <p style="font-size:12.5px; color:var(--text-muted); margin-top:-4px; margin-bottom:10px;">
-            Load any double-dummy verified teaching deal directly into the Studio:
-          </p>
-          <div class="examples-grid">
-            ${EXAMPLE_CATALOG.map((ex) => `
-              <div class="example-card">
-                <div>
-                  <div class="example-card-meta">
-                    <span class="pill pill-green" style="font-size:10.5px;">${esc(ex.category)}</span>
-                    <span class="pill pill-muted" style="font-size:10.5px;">${esc(ex.tag)}</span>
-                  </div>
-                  <div class="example-card-title" style="font-size:13.5px;">${esc(ex.title)}</div>
-                  <p class="example-card-desc" style="font-size:12px !important;">${esc(ex.subtitle)}</p>
-                </div>
-                <div class="example-card-actions">
-                  <button type="button" class="btn btn-primary btn-xs" data-load-example="${ex.id}">Load in Studio →</button>
-                </div>
-              </div>
-            `).join('')}
-          </div>
-        </section>
-      </div>
-
       <section class="card">
         <div class="card-header">
-          <h2 class="card-title">🔗 Share &amp; Export Current Deal</h2>
+          <h2 class="card-title">📋 Deal &amp; Line Being Exported</h2>
+          <button id="exp-save-deal" class="btn btn-primary btn-sm">💾 Save Deal</button>
         </div>
 
-        <div class="export-context-box">
+        <div class="export-context-box" style="margin-bottom:0;">
           <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap;">
             <div style="display:flex; gap:10px; align-items:center;">
               ${renderMiniFeltVul(d.boardNumber, d.vul)}
               <div>
                 <div style="font-size:11px; text-transform:uppercase; letter-spacing:0.06em; color:var(--accent); font-weight:800;">Currently Exporting</div>
-                <div style="font-size:15px; font-weight:800; margin-top:2px;">${esc(d.title || 'Deal 1')}</div>
+                <div style="font-size:15.5px; font-weight:800; margin-top:2px;">${esc(d.title || 'Deal 1')}</div>
                 <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">
                   Board #${d.boardNumber || 1} • Dealer: ${SEAT_NAMES[d.dealer]} • <span class="${d.vul === 'None' ? '' : 'suit-H'}" style="font-weight:700;">Vul: ${d.vul}</span> • ${contract ? formatContractHtml(contract) : 'No contract set'}
                 </div>
@@ -1723,7 +2088,7 @@ function renderLibraryMode() {
           </div>
 
           ${allLines.length > 1 ? `
-            <div style="margin-top:8px; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <div style="margin-top:10px; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
               <label for="exp-select-line" style="margin:0; white-space:nowrap;">Line to export (BW / IntoBridge / BBO / LIN / PBN):</label>
               <select id="exp-select-line" style="width:auto; min-width:190px; padding:4px 8px; font-size:12.5px;">
                 ${allLines.map((l) => `<option value="${l.leafId}" ${l.leafId === activeLine.leafId ? 'selected' : ''}>${esc(l.name)} (${l.cards.length} cards)</option>`).join('')}
@@ -1735,6 +2100,12 @@ function renderLibraryMode() {
           <div class="export-play-seq">
             <strong>Exported Play Sequence (${esc(activeLine.name)}):</strong> ${activePlaySummary}
           </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">🔗 Share &amp; Export Formats</h2>
         </div>
 
         <div style="margin-bottom:14px;">
@@ -1784,10 +2155,12 @@ function renderLibraryMode() {
               <button id="exp-dl-pbn" class="btn btn-secondary btn-xs">⬇ Download .pbn</button>
             </div>
           </div>
-        ` : `<div style="font-size:13px; color:var(--amber);">Finish assigning all 52 cards to export Bridge Winners, IntoBridge, BBO, LIN, or PBN.</div>`}
+        ` : `<div style="font-size:13px; color:var(--amber);">Finish assigning all 52 cards in <strong>Edit Deal</strong> to export Bridge Winners, IntoBridge, BBO, LIN, or PBN.</div>`}
       </section>
     </div>
   `;
+
+  document.getElementById('exp-save-deal').addEventListener('click', persistCurrentDeal);
 
   const expSelectLine = document.getElementById('exp-select-line');
   if (expSelectLine) {
@@ -1796,65 +2169,6 @@ function renderLibraryMode() {
       render();
     });
   }
-
-  document.getElementById('lib-save-current').addEventListener('click', () => {
-    state.deal = saveDealToLibrary(state.deal);
-    showToast(`Saved "${state.deal.title}" to library!`, 'success');
-    render();
-  });
-
-  document.getElementById('lib-new-empty').addEventListener('click', () => {
-    state.deal = createBlankDeal(state.deal ? [state.deal] : []);
-    state.editSeat = 'N';
-    switchMode('edit');
-  });
-
-  document.getElementById('lib-new-random').addEventListener('click', () => {
-    state.deal = {
-      ...createBlankDeal(state.deal ? [state.deal] : []),
-      hands: dealRandomHands(),
-    };
-    state.editSeat = 'N';
-    switchMode('edit');
-  });
-
-  $app.querySelectorAll('[data-load-example]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const ex = getExampleById(btn.dataset.loadExample);
-      if (!ex) return;
-      state.deal = ex.build();
-      state.editSeat = 'N';
-      state.editingLineLeafId = null;
-      showToast(`Loaded example: ${ex.title}`, 'success');
-      switchMode(ex.startMode || 'play');
-    });
-  });
-
-  $app.querySelectorAll('[data-load-deal]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const found = saved.find((x) => x.id === btn.dataset.loadDeal);
-      if (found) {
-        state.deal = JSON.parse(JSON.stringify(found));
-        switchMode('play');
-      }
-    });
-  });
-
-  $app.querySelectorAll('[data-copy-deal-url]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const found = saved.find((x) => x.id === btn.dataset.copyDealUrl);
-      if (found) copyText(encodeDealToShareUrl(found), 'Copied shareable Studio link!');
-    });
-  });
-
-  $app.querySelectorAll('[data-del-deal]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      if (!confirm('Delete this saved deal?')) return;
-      deleteDealFromLibrary(btn.dataset.delDeal);
-      showToast('Deleted saved deal.', 'info');
-      render();
-    });
-  });
 
   document.getElementById('exp-copy-studio').addEventListener('click', () => copyText(shareUrl, 'Copied Studio share link!'));
   if (full) {
@@ -1980,6 +2294,8 @@ function openImportModal() {
 
       const { deal, targetMode } = buildDealFromParsed(parsed, hashIdx);
       state.deal = deal;
+      state.editingLineLeafId = null;
+      markDealClean();
       close();
       showToast('Deal imported successfully!', 'success');
       switchMode(targetMode);
@@ -2101,6 +2417,148 @@ function openFeedbackModal() {
 }
 
 // ============================================================
+// SIGN-IN / ACCOUNT MODAL (GOOGLE & EMAIL/PASSWORD)
+// ============================================================
+
+function openAuthModal(initialTab = 'signin') {
+  let tab = initialTab; // 'signin' | 'signup'
+
+  const renderModal = (errMsg = '', infoMsg = '') => {
+    $modalRoot.innerHTML = `
+      <div class="modal-backdrop" id="auth-backdrop">
+        <div class="modal-card" style="max-width:440px;">
+          <div class="modal-header">
+            <h3 class="card-title">👤 Sign In to Bridge Hand Studio</h3>
+            <button class="modal-close" id="auth-close">×</button>
+          </div>
+          <p style="font-size:13px; color:var(--text-muted); margin-top:0;">
+            Sign in with Google or Email so your saved deals and What-If scenarios sync across all your devices.
+          </p>
+
+          ${errMsg ? `<div class="auth-error">${esc(errMsg)}</div>` : ''}
+          ${infoMsg ? `<div class="cloud-banner" style="margin-bottom:10px;">${esc(infoMsg)}</div>` : ''}
+
+          <button type="button" id="auth-google-btn" class="btn btn-google">
+            <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
+              <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
+              <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>
+              <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>
+              <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>
+            </svg>
+            Continue with Google
+          </button>
+
+          <div class="auth-divider">or with email &amp; password</div>
+
+          <div class="auth-tabs">
+            <button type="button" class="auth-tab-btn ${tab === 'signin' ? 'active' : ''}" data-auth-tab="signin">Sign In</button>
+            <button type="button" class="auth-tab-btn ${tab === 'signup' ? 'active' : ''}" data-auth-tab="signup">Create Account</button>
+          </div>
+
+          <form id="auth-email-form">
+            ${tab === 'signup' ? `
+              <div style="margin-bottom:9px;">
+                <label for="auth-name">Display Name (optional)</label>
+                <input id="auth-name" type="text" maxlength="60" placeholder="e.g., Sriram" />
+              </div>
+            ` : ''}
+            <div style="margin-bottom:9px;">
+              <label for="auth-email">Email Address</label>
+              <input id="auth-email" type="email" required autocomplete="email" placeholder="you@example.com" style="width:100%; padding:7px 10px; border:1px solid var(--border-strong); border-radius:7px; font-size:13.5px;" />
+            </div>
+            <div style="margin-bottom:12px;">
+              <label for="auth-pass">Password</label>
+              <input id="auth-pass" type="password" required minlength="6" autocomplete="${tab === 'signup' ? 'new-password' : 'current-password'}" placeholder="${tab === 'signup' ? 'At least 6 characters' : 'Your password'}" style="width:100%; padding:7px 10px; border:1px solid var(--border-strong); border-radius:7px; font-size:13.5px;" />
+            </div>
+
+            <button type="submit" id="auth-submit-btn" class="btn btn-primary" style="width:100%;">
+              ${tab === 'signup' ? 'Create Account' : 'Sign In with Email'}
+            </button>
+          </form>
+
+          ${tab === 'signin' ? `
+            <div style="text-align:right; margin-top:8px;">
+              <button type="button" id="auth-reset-btn" style="background:none; border:none; color:var(--accent); font-size:12.5px; font-weight:600; cursor:pointer; padding:0;">
+                Forgot password?
+              </button>
+            </div>
+          ` : ''}
+        </div>
+      </div>
+    `;
+
+    const close = () => { $modalRoot.innerHTML = ''; };
+    document.getElementById('auth-close').addEventListener('click', close);
+    document.getElementById('auth-backdrop').addEventListener('click', (ev) => {
+      if (ev.target.id === 'auth-backdrop') close();
+    });
+
+    $modalRoot.querySelectorAll('[data-auth-tab]').forEach((b) => {
+      b.addEventListener('click', () => {
+        tab = b.dataset.authTab;
+        renderModal();
+      });
+    });
+
+    document.getElementById('auth-google-btn').addEventListener('click', async (ev) => {
+      const btn = ev.currentTarget;
+      btn.disabled = true;
+      try {
+        const res = await signInWithGoogle();
+        if (res) {
+          close();
+          showToast(`Signed in as ${res.user.displayName || res.user.email}!`, 'success');
+        }
+      } catch (err) {
+        renderModal(friendlyAuthError(err));
+      }
+    });
+
+    document.getElementById('auth-email-form').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const email = document.getElementById('auth-email').value.trim();
+      const password = document.getElementById('auth-pass').value;
+      const name = document.getElementById('auth-name')?.value || '';
+      const submitBtn = document.getElementById('auth-submit-btn');
+      submitBtn.disabled = true;
+      submitBtn.textContent = tab === 'signup' ? 'Creating account…' : 'Signing in…';
+      try {
+        if (tab === 'signup') {
+          const cred = await signUpWithEmail(email, password, name);
+          close();
+          showToast(`Welcome, ${cred.user.displayName || cred.user.email}!`, 'success');
+        } else {
+          const cred = await signInWithEmail(email, password);
+          close();
+          showToast(`Signed in as ${cred.user.displayName || cred.user.email}!`, 'success');
+        }
+      } catch (err) {
+        renderModal(friendlyAuthError(err));
+      }
+    });
+
+    const resetBtn = document.getElementById('auth-reset-btn');
+    if (resetBtn) {
+      resetBtn.addEventListener('click', async () => {
+        const email = document.getElementById('auth-email')?.value.trim();
+        if (!email) {
+          renderModal('Enter your email address above first, then click Forgot password.');
+          return;
+        }
+        try {
+          await sendPasswordReset(email);
+          renderModal('', `Password reset email sent to ${email}.`);
+        } catch (err) {
+          renderModal(friendlyAuthError(err));
+        }
+      });
+    }
+  };
+
+  renderModal();
+}
+
+// ============================================================
 // MAIN RENDER & BOOTSTRAP
 // ============================================================
 
@@ -2114,28 +2572,19 @@ function switchMode(nextMode) {
 
 function render() {
   if (!state.deal) return;
-  if (document.activeElement !== $titleInput) {
-    $titleInput.value = state.deal.title || '';
-  }
-  if (state.mode === 'edit') renderEditMode();
+  syncUnsavedIndicator();
+  if (state.mode === 'library') renderLibraryMode();
+  else if (state.mode === 'edit') renderEditMode();
   else if (state.mode === 'auction') renderAuctionMode();
   else if (state.mode === 'play') renderPlayMode();
-  else renderLibraryMode();
+  else renderExportMode();
 }
 
 document.querySelectorAll('#mode-tabs .mode-tab').forEach((btn) => {
   btn.addEventListener('click', () => switchMode(btn.dataset.mode));
 });
 
-$titleInput.addEventListener('input', () => {
-  if (state.deal) {
-    state.deal.title = $titleInput.value;
-    const edTitle = document.getElementById('ed-title');
-    if (edTitle && document.activeElement !== edTitle) {
-      edTitle.value = state.deal.title;
-    }
-  }
-});
+document.getElementById('btn-new-blank-deal')?.addEventListener('click', startNewBlankDeal);
 
 const $cardImgToggleBtn = document.getElementById('btn-toggle-card-images');
 function syncCardImgToggleBtn() {
@@ -2153,21 +2602,28 @@ $cardImgToggleBtn.addEventListener('click', () => {
   render();
 });
 
-document.getElementById('btn-toggle-colors').addEventListener('click', (ev) => {
+const $fourColorToggleBtn = document.getElementById('btn-toggle-colors');
+function syncFourColorToggleBtn() {
+  if (!$fourColorToggleBtn) return;
+  $fourColorToggleBtn.textContent = `4-Color: ${state.fourColor ? 'ON' : 'OFF'}`;
+  $fourColorToggleBtn.classList.toggle('btn-light', state.fourColor);
+  $fourColorToggleBtn.classList.toggle('btn-ghost', !state.fourColor);
+}
+syncFourColorToggleBtn();
+
+$fourColorToggleBtn?.addEventListener('click', () => {
   state.fourColor = !state.fourColor;
   document.body.classList.toggle('four-color', state.fourColor);
-  ev.currentTarget.textContent = `4-Color: ${state.fourColor ? 'ON' : 'OFF'}`;
+  syncFourColorToggleBtn();
   if (state.cardImages) render();
 });
 
-document.getElementById('btn-open-import').addEventListener('click', openImportModal);
+document.getElementById('btn-open-import').addEventListener('click', () => {
+  confirmUnsavedChanges('import another deal', openImportModal);
+});
 document.getElementById('btn-open-feedback').addEventListener('click', openFeedbackModal);
 
-document.getElementById('btn-quick-save').addEventListener('click', () => {
-  state.deal = saveDealToLibrary(state.deal);
-  showToast(`Saved "${state.deal.title}"!`, 'success');
-  if (state.mode === 'library') render();
-});
+document.getElementById('btn-quick-save').addEventListener('click', persistCurrentDeal);
 
 document.getElementById('btn-quick-share').addEventListener('click', () => {
   copyText(encodeDealToShareUrl(state.deal), 'Copied shareable Studio link (with all What-If lines)!');
@@ -2180,6 +2636,7 @@ function init() {
 
   if (ex) {
     state.deal = ex.build();
+    markDealClean();
     if (window.history?.replaceState) {
       window.history.replaceState({}, '', window.location.pathname);
     }
@@ -2198,6 +2655,7 @@ function init() {
       if (hm) hashIdx = parseInt(hm[1], 10);
       const { deal, targetMode } = buildDealFromParsed(parsedFromUrl, hashIdx);
       state.deal = deal;
+      markDealClean();
       showToast(`Loaded hand from URL parameters!`, 'success');
       switchMode(targetMode);
       return;
@@ -2209,12 +2667,66 @@ function init() {
   const fromHash = decodeDealFromShareHash(window.location.hash);
   if (fromHash) {
     state.deal = fromHash;
+    markDealClean();
     showToast('Loaded shared deal from link!', 'success');
-    switchMode(getEffectiveContract(state.deal) ? 'play' : 'edit');
+    switchMode(targetModeForDeal(state.deal));
   } else {
-    state.deal = createBlankDeal();
-    switchMode('edit');
+    state.deal = createBlankDeal(getAllKnownDealsForNumbering());
+    state.isInitialBlank = true;
+    markDealClean();
+    switchMode('library');
   }
 }
 
+function initAuthSync() {
+  renderAuthSlot();
+  subscribeAuth(
+    (user) => {
+      state.user = user || null;
+      state.authReady = true;
+      state.cloudError = null;
+      renderAuthSlot();
+
+      if (unsubCloudDeals) {
+        unsubCloudDeals();
+        unsubCloudDeals = null;
+      }
+
+      if (user) {
+        state.cloudLoading = true;
+        if (state.mode === 'library') render();
+        unsubCloudDeals = subscribeCloudDeals(
+          user.uid,
+          (deals) => {
+            state.cloudDeals = deals;
+            state.cloudLoading = false;
+            state.cloudError = null;
+            // If user is still on the untouched startup blank deal, advance its default Deal N past loaded cloud deals
+            if (state.isInitialBlank && state.deal && !isDealDirty() && totalDealtCards(state.deal.hands) === 0) {
+              const fresh = createBlankDeal(deals);
+              state.deal.title = fresh.title;
+              state.deal.boardNumber = fresh.boardNumber;
+              markDealClean();
+            }
+            if (state.mode === 'library' || state.mode === 'edit') render();
+          },
+          (err) => {
+            state.cloudLoading = false;
+            state.cloudError = err?.message || 'Unable to sync with Cloud Firestore.';
+            if (state.mode === 'library') render();
+          }
+        );
+      } else {
+        state.cloudDeals = [];
+        state.cloudLoading = false;
+        if (state.mode === 'library') render();
+      }
+    },
+    (redirectErr) => {
+      if (redirectErr) showToast(friendlyAuthError(redirectErr), 'error');
+    }
+  );
+}
+
+initAuthSync();
 init();

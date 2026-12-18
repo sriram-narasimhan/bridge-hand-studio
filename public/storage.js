@@ -18,16 +18,19 @@ export function randomId(prefix = 'deal') {
 }
 
 export function getNextDealNumber(extraDeals = []) {
-  const used = new Set();
+  let maxNum = 0;
   const all = [...listSavedDeals(), ...(Array.isArray(extraDeals) ? extraDeals : [])];
   for (const item of all) {
-    if (!item || typeof item.title !== 'string') continue;
-    const m = item.title.trim().match(/^Deal\s+#?(\d+)$/i);
-    if (m) used.add(parseInt(m[1], 10));
+    if (!item) continue;
+    if (typeof item.title === 'string') {
+      const m = item.title.trim().match(/^Deal\s+#?(\d+)$/i);
+      if (m) {
+        const n = parseInt(m[1], 10);
+        if (n > maxNum) maxNum = n;
+      }
+    }
   }
-  let next = 1;
-  while (used.has(next)) next++;
-  return next;
+  return maxNum + 1;
 }
 
 export function createBlankDeal(extraDeals = []) {

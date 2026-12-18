@@ -23,25 +23,27 @@
         <a href="/instructions.html" target="_blank" class="btn btn-ghost btn-sm" title="Open Bridge Hand Studio Instructions">📖 Instructions</a>
         <button id="btn-open-feedback" class="btn btn-ghost btn-sm" title="Send bug report, feedback, or feature request">✉️ Feedback</button>
         <button id="btn-toggle-card-images" class="btn btn-ghost btn-sm" title="Switch between playing card images and text symbols">🃏 Card Images: OFF</button>
-        <button id="btn-toggle-colors" class="btn btn-ghost btn-sm">4-Color: ON</button>
+        <button id="btn-toggle-colors" class="btn btn-light btn-sm" title="Toggle 4-color suit deck">4-Color: ON</button>
         <button id="btn-open-import" class="btn btn-ghost btn-sm">📥 Import PBN / LIN / BBO</button>
-        <button id="btn-quick-save" class="btn btn-light btn-sm">💾 Save Deal</button>
-        <button id="btn-quick-share" class="btn btn-light btn-sm">🔗 Share Link</button>
+        <button id="btn-quick-save" class="btn btn-ghost btn-sm">💾 Save Deal</button>
+        <button id="btn-quick-share" class="btn btn-ghost btn-sm">🔗 Share Link</button>
+        <span id="auth-slot"></span>
       </div>
     </div>
   </header>
 
   <div class="subnav-wrap">
     <div class="subnav-inner">
-      <div class="deal-title-inline">
-        <span class="title-edit-icon" title="Edit deal title">✎</span>
-        <input id="deal-title-input" type="text" maxlength="100" placeholder="Enter deal title…" aria-label="Deal Title" />
+      <div class="deal-status-bar">
+        <button id="btn-new-blank-deal" class="btn btn-secondary btn-xs" title="Start a fresh blank deal">+ New Blank Deal</button>
+        <span id="unsaved-pill" class="pill pill-amber hidden" style="font-size:11px;" title="You have unsaved changes">Unsaved</span>
       </div>
       <nav class="mode-tabs" id="mode-tabs">
-        <button class="mode-tab active" data-mode="edit">1. Edit Deal</button>
-        <button class="mode-tab" data-mode="auction">2. Auction</button>
-        <button class="mode-tab" data-mode="play">3. Play &amp; What-If</button>
-        <button class="mode-tab" data-mode="library">4. Library &amp; Export</button>
+        <button class="mode-tab active" data-mode="library">Library</button>
+        <button class="mode-tab" data-mode="edit">Edit Deal</button>
+        <button class="mode-tab" data-mode="auction">Auction</button>
+        <button class="mode-tab" data-mode="play">Play &amp; What-If</button>
+        <button class="mode-tab" data-mode="export">Share &amp; Export</button>
       </nav>
     </div>
   </div>
