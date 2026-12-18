@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bridge Hand Studio — Visual Deal Editor &amp; What-If Player</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body class="four-color">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-suits">
+          <span class="suit-S">♠</span><span class="suit-H">♥</span><span class="suit-D">♦</span><span class="suit-C">♣</span>
+        </span>
+        <div>
+          <div class="brand-title">Bridge Hand Studio</div>
+          <div class="brand-sub">Visual Deal Builder • Auction • What-If Play • Live Double-Dummy</div>
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <a href="/instructions.html" target="_blank" class="btn btn-ghost btn-sm" title="Open Bridge Hand Studio Instructions">📖 Instructions</a>
+        <button id="btn-open-feedback" class="btn btn-ghost btn-sm" title="Send bug report, feedback, or feature request">✉️ Feedback</button>
+        <button id="btn-toggle-card-images" class="btn btn-ghost btn-sm" title="Switch between playing card images and text symbols">🃏 Card Images: OFF</button>
+        <button id="btn-toggle-colors" class="btn btn-ghost btn-sm">4-Color: ON</button>
+        <button id="btn-open-import" class="btn btn-ghost btn-sm">📥 Import PBN / LIN / BBO</button>
+        <button id="btn-quick-save" class="btn btn-light btn-sm">💾 Save Deal</button>
+        <button id="btn-quick-share" class="btn btn-light btn-sm">🔗 Share Link</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="subnav-wrap">
+    <div class="subnav-inner">
+      <div class="deal-title-inline">
+        <span class="title-edit-icon" title="Edit deal title">✎</span>
+        <input id="deal-title-input" type="text" maxlength="100" placeholder="Enter deal title…" aria-label="Deal Title" />
+      </div>
+      <nav class="mode-tabs" id="mode-tabs">
+        <button class="mode-tab active" data-mode="edit">1. Edit Deal</button>
+        <button class="mode-tab" data-mode="auction">2. Auction</button>
+        <button class="mode-tab" data-mode="play">3. Play &amp; What-If</button>
+        <button class="mode-tab" data-mode="library">4. Library &amp; Export</button>
+      </nav>
+    </div>
+  </div>
+
+  <main id="app" class="container">
+    <div class="loading-state">Loading Bridge Hand Studio…</div>
+  </main>
+
+  <div id="modal-root"></div>
+  <div id="toast-container" class="toast-container"></div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

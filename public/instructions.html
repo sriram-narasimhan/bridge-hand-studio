@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Instructions — Bridge Hand Studio</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body class="four-color">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-suits">
+          <span class="suit-S">♠</span><span class="suit-H">♥</span><span class="suit-D">♦</span><span class="suit-C">♣</span>
+        </span>
+        <div>
+          <div class="brand-title">Bridge Hand Studio — Instructions</div>
+          <div class="brand-sub">Step-by-step guide to building deals, auctions, What-If play &amp; sharing</div>
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <a href="/" class="btn btn-light btn-sm">← Back to Studio</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="docs-layout">
+      <aside class="docs-toc card">
+        <div class="docs-toc-title">Contents</div>
+        <nav class="docs-toc-nav">
+          <a href="#overview">Overview &amp; Workflow</a>
+          <a href="#create-hand">1. Creating &amp; Editing Hands</a>
+          <a href="#auction">2. Entering the Auction</a>
+          <a href="#play">3. Card Play &amp; What-If Scenarios</a>
+          <a href="#double-dummy">4. Live Double-Dummy Analysis</a>
+          <a href="#import-export">5. Library, Import &amp; Export</a>
+          <a href="#examples">6. Interactive Examples</a>
+          <a href="#tips">Quick Tips &amp; Display Options</a>
+        </nav>
+      </aside>
+
+      <article class="docs-content">
+        <!-- OVERVIEW -->
+        <section id="overview" class="card docs-section">
+          <h1>Bridge Hand Studio Instructions</h1>
+          <p class="docs-lead">
+            <strong>Bridge Hand Studio</strong> lets you build bridge deals visually, record auctions with alerts and notes, play through the hand interactively, explore multiple <strong>What-If</strong> lines of play with live Double-Dummy analysis, and share or export your work.
+          </p>
+
+          <div class="docs-flow">
+            <div class="docs-flow-step">
+              <span class="docs-step-num">1</span>
+              <div>
+                <strong>Edit Deal</strong>
+                <div class="docs-muted">Assign 52 cards, title, dealer, vul &amp; names</div>
+              </div>
+            </div>
+            <span class="docs-flow-arrow">→</span>
+            <div class="docs-flow-step">
+              <span class="docs-step-num">2</span>
+              <div>
+                <strong>Auction</strong>
+                <div class="docs-muted">Enter bids &amp; alerts or set a Quick Contract</div>
+              </div>
+            </div>
+            <span class="docs-flow-arrow">→</span>
+            <div class="docs-flow-step">
+              <span class="docs-step-num">3</span>
+              <div>
+                <strong>Play &amp; What-If</strong>
+                <div class="docs-muted">Play cards, branch scenarios &amp; view Live DD</div>
+              </div>
+            </div>
+            <span class="docs-flow-arrow">→</span>
+            <div class="docs-flow-step">
+              <span class="docs-step-num">4</span>
+              <div>
+                <strong>Library &amp; Export</strong>
+                <div class="docs-muted">Save deals &amp; export Studio, BBO, LIN, PBN</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="docs-callout">
+            <strong>Two ways to start:</strong> Begin from a blank slate in <strong>1. Edit Deal</strong>, or click <strong>📥 Import PBN / LIN / BBO</strong> in the top bar to load an existing deal (complete with hands, auction, and play) directly into the Studio. You can also load a pre-built example anytime from <strong>4. Library &amp; Export → Load Sample</strong>.
+          </div>
+        </section>
+
+        <!-- 1. CREATE HAND -->
+        <section id="create-hand" class="card docs-section">
+          <h2>1. Creating &amp; Editing Hands</h2>
+          <p>
+            The app opens on a clean slate in <strong>1. Edit Deal</strong>. On the left is the <strong>Visual 52-Card Deal Builder</strong>; on the right is the <strong>4-Hand Preview</strong> arranged in standard compass positions (North, West, East, South).
+          </p>
+
+          <h3>Assigning &amp; Moving Cards</h3>
+          <ul>
+            <li><strong>Click to assign:</strong> Select a target seat (North, East, South, or West) using either the seat buttons or by clicking directly on a hand in the compass preview, then click cards in the 52-card deck. Once a seat reaches 13 cards, selection automatically advances to the next incomplete hand.</li>
+            <li><strong>Drag &amp; drop:</strong> Drag any card from the 52-card deck and drop it directly onto North, East, South, or West (or onto a seat button). You can also drag cards <strong>between hands</strong> to move them immediately, or drag a card from a hand <strong>back onto the deck</strong> to unassign it.</li>
+            <li><strong>Click to remove:</strong> Click an already-assigned card in the 4-Hand Preview (or click it again in the deck when that seat is active) to return it to the undealt deck.</li>
+          </ul>
+
+          <h3>Deal Shortcuts</h3>
+          <ul>
+            <li><strong>🎲 Random Deal:</strong> Deals a complete random 52-card hand immediately.</li>
+            <li><strong>✨ Auto-Fill Remaining:</strong> Enter just the cards you care about (for example, North and South's hands) and click Auto-Fill to randomly distribute the remaining cards to fill all 52 slots.</li>
+            <li><strong>↻ Rotate Clockwise / ⇄ Swap N/S:</strong> Re-orient all four hands without re-entering cards.</li>
+            <li><strong>Clear All:</strong> Resets the deal back to an empty 0/52 table.</li>
+          </ul>
+
+          <h3>Title, Metadata &amp; Player Names</h3>
+          <ul>
+            <li><strong>Deal Name / Title:</strong> Edit the title either in the <strong>Deal Name / Title</strong> field in <strong>1. Edit Deal</strong> or anytime from the <strong>✎</strong> title box in the top sub-bar.</li>
+            <li><strong>Dealer, Vulnerability &amp; Board #:</strong> Choose the dealer, vulnerability (<code>None</code>, <code>NS</code>, <code>EW</code>, <code>Both</code>), and board number. The center felt in the compass preview updates live with total cards dealt and NS/EW HCP.</li>
+            <li><strong>Player Names &amp; Notes:</strong> Optionally customize the North, East, South, and West player names and add a teaching prompt or description in the notes box.</li>
+          </ul>
+        </section>
+
+        <!-- 2. AUCTION -->
+        <section id="auction" class="card docs-section">
+          <h2>2. Entering the Auction</h2>
+          <p>
+            Once all 52 cards are assigned, click <strong>Next: Auction →</strong> (or the <strong>2. Auction</strong> tab).
+          </p>
+          <ul>
+            <li><strong>Active Bidder Highlight:</strong> The 4-Hand Table displays all four hands in compass order. The seat whose turn it is to bid is highlighted in green with a <span class="pill pill-amber">To Bid</span> badge, moving clockwise with each call.</li>
+            <li><strong>Bidding Box:</strong> Click legal calls (<code>Pass</code>, <code>X</code>, <code>XX</code>, or <code>1♣</code>–<code>7NT</code>). Illegal calls are automatically disabled.</li>
+            <li><strong>Alerts &amp; Bid Explanations:</strong> Before clicking a bid, check <strong>Alert next call</strong> and/or type a meaning into the explanation box. Alerted bids show an orange indicator dot in the auction table and are listed below under <em>Bid Annotations</em>.</li>
+            <li><strong>Auction Controls:</strong> Use <strong>↶ Undo Bid</strong> to step back, <strong>Pass Out Remainder</strong> to complete the auction with trailing passes, or <strong>Clear Auction</strong> to start over.</li>
+            <li><strong>⚡ Quick Contract Shortcut:</strong> Want to skip entering a full auction and test declarer play immediately? Pick a Level, Strain, Declarer (and optional X / XX) in the <strong>Quick Contract Shortcut</strong> box and click <strong>Set Contract &amp; Go to Play →</strong>.</li>
+          </ul>
+        </section>
+
+        <!-- 3. PLAY & WHAT-IF -->
+        <section id="play" class="card docs-section">
+          <h2>3. Card Play &amp; What-If Scenarios</h2>
+          <p>
+            In <strong>3. Play &amp; What-If</strong>, the four hands surround an emerald trick table with contract details, vulnerability, and live declarer/defense trick counters at the top.
+          </p>
+
+          <h3>Playing Cards &amp; Stepping Through Tricks</h3>
+          <ul>
+            <li><strong>Active Hand Highlight:</strong> The hand currently on lead or required to follow suit is highlighted with a green background and a <span class="pill pill-amber">To Play</span> badge.</li>
+            <li><strong>Legal Cards Only:</strong> Only cards legal to play (following the led suit when able) are clickable; illegal cards are dimmed.</li>
+            <li><strong>Navigation Controls:</strong> Use <strong>⏮ Start</strong>, <strong>◀ Back 1 Card</strong>, and <strong>▶ Forward</strong> to step through play one card at a time, or click any card chip inside the <strong>Interactive Play Tree</strong> to jump directly to that exact point in the hand.</li>
+          </ul>
+
+          <h3>Creating &amp; Renaming What-If Scenarios</h3>
+          <ul>
+            <li><strong>Branch a What-If Line:</strong> Step back to any earlier card (using <strong>◀ Back 1 Card</strong> or by clicking a node in the Interactive Play Tree) and play a <em>different</em> legal card. The Studio automatically creates a new branch while preserving your original line!</li>
+            <li><strong>Switch Between Lines:</strong> Click any scenario row in the <strong>🌿 What-If Lines</strong> panel to jump between your Main Line and alternative What-If variations, comparing their card counts and final trick outcomes at a glance.</li>
+            <li><strong>Rename Scenarios:</strong> Click <strong>✎ Rename</strong> (or double-click any line's name) in <strong>🌿 What-If Lines</strong> to give each scenario a descriptive name (such as <em>"Duck Trick 1"</em> or <em>"Finesse Diamonds Early"</em>). Press <code>Enter</code> or click <strong>Save</strong> to update the name across the line list, Play Tree, and Export view.</li>
+            <li><strong>Delete a Branch:</strong> Click <strong>×</strong> on any alternative What-If branch to remove it without affecting the main line.</li>
+            <li><strong>Per-Card Commentary:</strong> Use the <strong>📝 Commentary at Current Position</strong> box to attach teaching notes to any individual card or starting position—each node in the Play Tree keeps its own note (marked with 📝).</li>
+          </ul>
+        </section>
+
+        <!-- 4. DOUBLE DUMMY -->
+        <section id="double-dummy" class="card docs-section">
+          <h2>4. Live Double-Dummy Analysis</h2>
+          <p>
+            Bridge Hand Studio runs a built-in WebAssembly Double-Dummy Solver directly in your browser—no server or external plugin required.
+          </p>
+          <ul>
+            <li><strong>📊 Live DD Toggle:</strong> When <strong>Live DD: ON</strong> is active during Play, every legal card for the active hand displays an exact double-dummy outcome badge relative to the contract (for example, <span class="dd-badge dd-opt">=</span> making, <span class="dd-badge dd-opt">+1</span> overtrick, or <span class="dd-badge dd-bad">-1</span> down one):
+              <ul>
+                <li><span class="dd-badge dd-opt">Green</span> — Optimal card for the side currently to play.</li>
+                <li><span class="dd-badge dd-mid">Amber</span> — Costs 1 trick compared to best double-dummy play.</li>
+                <li><span class="dd-badge dd-bad">Red</span> — Costs 2 or more tricks compared to best double-dummy play.</li>
+              </ul>
+            </li>
+            <li><strong>⚡ Play Optimal (DD):</strong> Automatically plays a double-dummy optimal card for the active seat—handy for testing how best defense responds to your What-If line.</li>
+            <li><strong>📊 Makeable Contracts &amp; Par Table:</strong> Shown below the table, listing makeable contract levels (or raw trick counts via <strong>Show Tricks / Show Levels</strong>) for every seat and strain, plus the deal's optimal Par contract and score.</li>
+          </ul>
+        </section>
+
+        <!-- 5. LIBRARY, IMPORT & EXPORT -->
+        <section id="import-export" class="card docs-section">
+          <h2>5. Library, Import &amp; Export</h2>
+          <h3>Importing Existing Deals</h3>
+          <p>
+            You can import deals in two ways:
+          </p>
+          <ul>
+            <li><strong>Direct URL Parameters (just like BBO / Bridge Hand Player):</strong> Copy the query string from any BBO Hand Viewer or Bridge Hand Player URL and append it directly to the Bridge Hand Studio URL—for example, <code>/?lin=pn|...|md|...|mb|...|pc|...|</code> or <code>/?n=...&amp;s=...&amp;e=...&amp;w=...&amp;d=s&amp;v=n&amp;a=1sp3sp4sppp&amp;p=dq...</code>. Multiple <code>&amp;p=...</code> parameters load as separate What-If lines, and appending <code>#4</code> jumps directly to card #4 of play!</li>
+            <li><strong>📥 Import Button:</strong> Click <strong>📥 Import PBN / LIN / BBO</strong> in the top bar and paste a full BBO Hand Viewer URL, a raw LIN string (<code>md|...|</code>), or a standard PBN block (<code>[Deal "..."]</code>).</li>
+          </ul>
+
+          <h3>Saving Deals</h3>
+          <ul>
+            <li>Click <strong>💾 Save Deal</strong> in the top bar (or <strong>💾 Save Current</strong> inside <strong>4. Library &amp; Export</strong>) to save the current deal—including all What-If branches and commentary—to your browser's Saved Deals Library.</li>
+            <li>The currently loaded deal is highlighted in the library list with a <span class="pill pill-green">Current Deal</span> badge.</li>
+          </ul>
+
+          <h3>Exporting &amp; Sharing</h3>
+          <p>
+            In <strong>4. Library &amp; Export</strong>, the <strong>Currently Exporting</strong> summary box displays the active deal, compact 4-hand layout, active What-If scenario name, trick count, and exact play sequence being exported. If your deal has multiple What-If lines, use the <strong>Line to export</strong> dropdown to choose which line goes into single-line formats:
+          </p>
+          <ul>
+            <li><strong>Studio Shareable Link (<code>#d=...</code>):</strong> Self-contained link that preserves the full deal, auction, alerts, commentary, and <em>all</em> What-If branches—anyone opening the link gets the complete interactive workspace.</li>
+            <li><strong>Bridge Winners Article Embed Code (<code>{handviewer ...}</code>):</strong> Copy-paste directly into a Bridge Winners article or comment to render an interactive hand diagram with your active line of play.</li>
+            <li><strong>IntoBridge Hand Viewer URL:</strong> Opens the deal directly on <code>play.intobridge.com/hand</code> with a one-click <strong>Open ↗</strong> button.</li>
+            <li><strong>BBO Hand Viewer URL:</strong> Standard Bridge Base Online link for the currently selected line of play, with a one-click <strong>Open ↗</strong> button.</li>
+            <li><strong>BBO LIN String &amp; Standard PBN:</strong> Copy raw LIN or PBN text, or download a <code>.pbn</code> file directly.</li>
+          </ul>
+        </section>
+
+        <!-- 6. EXAMPLES -->
+        <section id="examples" class="card docs-section">
+          <h2>6. Interactive Examples</h2>
+          <p>
+            Try any of these curated, double-dummy verified deals directly in <strong>Bridge Hand Studio</strong>. Click <strong>Open in Studio →</strong> on any example to load its hands, auction, commentary, and pre-built <strong>What-If</strong> branches.
+          </p>
+          <div id="examples-gallery" class="examples-grid">
+            <div style="color:var(--text-muted); font-size:13.5px;">Loading interactive examples…</div>
+          </div>
+        </section>
+
+        <!-- TIPS -->
+        <section id="tips" class="card docs-section">
+          <h2>Quick Tips &amp; Display Options</h2>
+          <ul>
+            <li><strong>🃏 Card Images Toggle:</strong> Click <strong>🃏 Card Images: OFF / ON</strong> in the top bar anytime to switch between classic text suit diagrams and playing card images across <strong>Edit Deal</strong>, <strong>Auction</strong>, and <strong>Play &amp; What-If</strong>. Your preference is remembered automatically.</li>
+            <li><strong>4-Color Deck Toggle:</strong> Click <strong>4-Color: ON / OFF</strong> in the top bar to switch between a 4-color bridge deck (black ♠, red ♥, blue ♦, green ♣) and traditional 2-color suits—works in both text and Card Images modes.</li>
+            <li><strong>Double-click to rename What-If lines:</strong> In Play mode, you can double-click any scenario name in <strong>🌿 What-If Lines</strong> to rename it inline.</li>
+          </ul>
+          <div style="margin-top:16px; display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+            <a href="/" class="btn btn-primary">← Return to Bridge Hand Studio</a>
+            <a href="mailto:nsriram71@gmail.com?subject=%5BBridge%20Hand%20Studio%5D%20Feedback" class="btn btn-secondary">✉️ Send Feedback / Bug Report (nsriram71@gmail.com)</a>
+          </div>
+        </section>
+      </article>
+    </div>
+  </main>
+  <script type="module">
+    import { EXAMPLE_CATALOG } from '/examples.js';
+    const gallery = document.getElementById('examples-gallery');
+    if (gallery) {
+      gallery.innerHTML = EXAMPLE_CATALOG.map((ex) => `
+        <div class="example-card">
+          <div class="example-card-meta">
+            <span class="pill pill-green">${ex.category}</span>
+            <span class="pill pill-muted">${ex.tag}</span>
+          </div>
+          <div class="example-card-title">${ex.title}</div>
+          <p class="example-card-desc">${ex.summary}</p>
+          <div class="example-card-actions">
+            <a href="/?example=${encodeURIComponent(ex.id)}" class="btn btn-primary btn-sm">Open in Studio →</a>
+          </div>
+        </div>
+      `).join('');
+    }
+  </script>
+</body>
+</html>
